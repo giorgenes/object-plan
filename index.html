@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Storage Designer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header id="toolbar">
+    <span id="app-title">Storage Designer</span>
+    <button id="reset-btn">Reset</button>
+  </header>
+
+  <div id="root-canvas"></div>
+
+  <div id="context-menu" class="hidden">
+    <div class="ctx-menu-item" data-action="rename">Rename</div>
+    <div class="ctx-menu-item" data-action="add-container">Add Sub-container</div>
+    <div class="ctx-menu-item" data-action="add-object">Add Object</div>
+    <div class="ctx-menu-item danger" data-action="delete">Delete</div>
+  </div>
+
+  <div id="emoji-modal" class="hidden">
+    <div id="emoji-modal-box">
+      <div id="emoji-modal-header">
+        <span>Pick an Emoji</span>
+        <button id="emoji-close-btn">✕</button>
+      </div>
+      <input type="text" id="emoji-search" placeholder="Search…">
+      <div id="emoji-grid"></div>
+    </div>
+    <div id="emoji-overlay"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

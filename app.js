@@ -125,6 +125,29 @@ function deleteNode(id) {
   render();
 }
 
+// ── Content-based minimum size ────────────────────────────────────────────────
+const HEADER_H = 32; // px — must match .container-header height in CSS
+
+function computeMinBodyPx(node) {
+  // Returns {w, h} in px — the minimum body dimensions to fully show all children.
+  if (!node.children || node.children.length === 0) return { w: 0, h: 0 };
+
+  let maxRight = 0, maxBottom = 0;
+  for (const child of node.children) {
+    if (child.type === 'container') {
+      const childBodyMin = computeMinBodyPx(child);
+      const childW = Math.max((child.w || 7) * UNIT, childBodyMin.w);
+      const childH = Math.max((child.h || 5) * UNIT, childBodyMin.h + HEADER_H);
+      maxRight = Math.max(maxRight, (child.x || 0) * UNIT + childW);
+      maxBottom = Math.max(maxBottom, (child.y || 0) * UNIT + childH);
+    } else {
+      maxRight = Math.max(maxRight, ((child.x || 0) + 1) * UNIT);
+      maxBottom = Math.max(maxBottom, ((child.y || 0) + 1) * UNIT);
+    }
+  }
+  return { w: maxRight + UNIT, h: maxBottom + UNIT }; // +1 unit padding
+}
+
 // ── Rendering ─────────────────────────────────────────────────────────────────
 function renderObject(node) {
   const div = document.createElement('div');
@@ -146,10 +169,13 @@ function renderContainer(node, depth) {
   div.dataset.depth = String(Math.min(depth, 5));
 
   if (node.id !== 'root') {
+    const minBody = computeMinBodyPx(node);
     div.style.left = (node.x * UNIT) + 'px';
     div.style.top = (node.y * UNIT) + 'px';
     div.style.width = (node.w * UNIT) + 'px';
     div.style.height = (node.h * UNIT) + 'px';
+    div.style.minWidth = Math.max(minBody.w, 3 * UNIT) + 'px';
+    div.style.minHeight = Math.max(minBody.h + HEADER_H, 2 * UNIT + HEADER_H) + 'px';
   }
 
   const header = document.createElement('div');
@@ -396,12 +422,16 @@ document.addEventListener('mousedown', (e) => {
     if (!containerEl || containerEl.dataset.id === 'root') return;
     const found = findNodeById(state.root, containerEl.dataset.id);
     if (!found) return;
+    const cs = window.getComputedStyle(containerEl);
+    const startWpx = parseFloat(cs.width);
+    const startHpx = parseFloat(cs.height);
     dragOp = {
       type: 'resize',
       nodeId: containerEl.dataset.id,
       startMX: e.clientX, startMY: e.clientY,
-      startW: found.node.w, startH: found.node.h,
-      currentW: found.node.w, currentH: found.node.h,
+      startWpx, startHpx,
+      currentW: Math.round(startWpx / UNIT),
+      currentH: Math.round(startHpx / UNIT),
       el: containerEl,
     };
     containerEl.style.zIndex = '100';
@@ -455,8 +485,8 @@ document.addEventListener('mousemove', (e) => {
   const dy = e.clientY - dragOp.startMY;
 
   if (dragOp.type === 'resize') {
-    const newW = Math.max(3, Math.round((dragOp.startW * UNIT + dx) / UNIT));
-    const newH = Math.max(2, Math.round((dragOp.startH * UNIT + dy) / UNIT));
+    const newW = Math.max(3, Math.round((dragOp.startWpx + dx) / UNIT));
+    const newH = Math.max(2, Math.round((dragOp.startHpx + dy) / UNIT));
     dragOp.currentW = newW;
     dragOp.currentH = newH;
     dragOp.el.style.width = (newW * UNIT) + 'px';

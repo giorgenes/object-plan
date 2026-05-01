@@ -87,6 +87,27 @@ function deleteNode(id) {
   render();
 }
 
+function moveNode(nodeId, targetContainerId) {
+  const found = findNodeById(state.root, nodeId);
+  if (!found || !found.parent) return;
+  const targetFound = findNodeById(state.root, targetContainerId);
+  if (!targetFound || targetFound.node.type !== 'container') return;
+  if (isDescendantOrSelf(found.node, targetContainerId)) return;
+  if (found.parent.id === targetContainerId) return;
+  found.parent.children.splice(found.indexInParent, 1);
+  targetFound.node.children.push(found.node);
+  saveState();
+  render();
+}
+
+function isDescendantOrSelf(node, targetId) {
+  if (node.id === targetId) return true;
+  if (node.type === 'container') {
+    return node.children.some(child => isDescendantOrSelf(child, targetId));
+  }
+  return false;
+}
+
 // ── Rendering ─────────────────────────────────────────────────────────────────
 function renderObject(node) {
   const div = document.createElement('div');
@@ -95,6 +116,7 @@ function renderObject(node) {
   div.dataset.type = 'object';
   div.title = node.name;
   div.textContent = node.emoji;
+  div.draggable = true;
   return div;
 }
 
@@ -104,6 +126,7 @@ function renderContainer(node, depth) {
   div.dataset.id = node.id;
   div.dataset.type = 'container';
   div.dataset.depth = String(Math.min(depth, 5));
+  if (node.id !== 'root') div.draggable = true;
 
   const header = document.createElement('div');
   header.className = 'container-header';
@@ -338,6 +361,66 @@ document.getElementById('reset-btn').addEventListener('click', () => {
     saveState();
     render();
   }
+});
+
+// ── Drag and Drop ─────────────────────────────────────────────────────────────
+let dragId = null;
+let dragOverEl = null;
+
+function clearDragOver() {
+  if (dragOverEl) {
+    dragOverEl.classList.remove('drag-over');
+    dragOverEl = null;
+  }
+}
+
+const canvas = document.getElementById('root-canvas');
+
+canvas.addEventListener('dragstart', (e) => {
+  const node = e.target.closest('[data-id]');
+  if (!node || node.dataset.id === 'root') { e.preventDefault(); return; }
+  dragId = node.dataset.id;
+  e.dataTransfer.effectAllowed = 'move';
+  // Defer so the browser captures the pre-fade snapshot
+  setTimeout(() => node.classList.add('dragging'), 0);
+});
+
+canvas.addEventListener('dragend', () => {
+  clearDragOver();
+  document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+  dragId = null;
+});
+
+canvas.addEventListener('dragover', (e) => {
+  if (!dragId) return;
+  const target = e.target.closest('.container-node');
+  if (!target) return;
+  const targetId = target.dataset.id;
+  const draggedFound = findNodeById(state.root, dragId);
+  if (!draggedFound || isDescendantOrSelf(draggedFound.node, targetId)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (dragOverEl !== target) {
+    clearDragOver();
+    dragOverEl = target;
+    target.classList.add('drag-over');
+  }
+});
+
+canvas.addEventListener('dragleave', (e) => {
+  if (!e.relatedTarget || !canvas.contains(e.relatedTarget)) {
+    clearDragOver();
+  }
+});
+
+canvas.addEventListener('drop', (e) => {
+  e.preventDefault();
+  if (!dragId || !dragOverEl) return;
+  const targetId = dragOverEl.dataset.id;
+  const id = dragId;
+  clearDragOver();
+  dragId = null;
+  moveNode(id, targetId);
 });
 
 // ── Boot ──────────────────────────────────────────────────────────────────────

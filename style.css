@@ -282,6 +282,22 @@ body {
   background: #eef2ff;
 }
 
+/* ── Drag and Drop ── */
+.container-node[draggable="true"],
+.object-node[draggable="true"] {
+  cursor: grab;
+}
+
+.container-node.dragging,
+.object-node.dragging {
+  opacity: 0.4;
+}
+
+.container-node.drag-over {
+  outline: 2.5px dashed #6366f1;
+  outline-offset: 2px;
+}
+
 /* ── Utilities ── */
 .hidden {
   display: none !important;

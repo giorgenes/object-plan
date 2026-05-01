@@ -1,5 +1,7 @@
 'use strict';
 
+const UNIT = 40; // px per grid unit
+
 // ── Emoji catalogue ──────────────────────────────────────────────────────────
 const EMOJI_CATEGORIES = [
   { category: 'Household', emojis: ['🛋️','🛏️','🪑','🚪','🪟','🖼️','🪞','🧹','🪣','🧺','🪠','🧻','🛁','🚿','🪴'] },
@@ -40,6 +42,22 @@ function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
+// ── Migration (adds x/y/w/h to nodes saved without them) ─────────────────────
+function migrateChildren(children) {
+  children.forEach((node, i) => {
+    if (node.type === 'container') {
+      if (node.x === undefined) node.x = (i % 3) * 8;
+      if (node.y === undefined) node.y = Math.floor(i / 3) * 6;
+      if (node.w === undefined) node.w = 7;
+      if (node.h === undefined) node.h = 5;
+      migrateChildren(node.children);
+    } else if (node.type === 'object') {
+      if (node.x === undefined) node.x = i % 6;
+      if (node.y === undefined) node.y = Math.floor(i / 6);
+    }
+  });
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -47,6 +65,7 @@ function loadState() {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.root) {
         state = parsed;
+        migrateChildren(state.root.children);
         return;
       }
     }
@@ -63,10 +82,23 @@ function renameNode(id, newName) {
   render();
 }
 
+function findFreeSpot(parent) {
+  const siblings = parent.children.filter(c => c.type === 'container');
+  if (siblings.length === 0) return { x: 1, y: 1 };
+  let maxRight = 0;
+  for (const s of siblings) maxRight = Math.max(maxRight, (s.x || 0) + (s.w || 7));
+  return { x: maxRight + 1, y: 1 };
+}
+
 function addContainer(parentId, name) {
   const found = findNodeById(state.root, parentId);
   if (!found || found.node.type !== 'container') return;
-  found.node.children.push({ id: generateId('c'), type: 'container', name: name.trim() || 'Container', children: [] });
+  const { x, y } = findFreeSpot(found.node);
+  found.node.children.push({
+    id: generateId('c'), type: 'container',
+    name: name.trim() || 'Container', children: [],
+    x, y, w: 7, h: 5,
+  });
   saveState();
   render();
 }
@@ -74,7 +106,13 @@ function addContainer(parentId, name) {
 function addObject(parentId, emoji, name) {
   const found = findNodeById(state.root, parentId);
   if (!found || found.node.type !== 'container') return;
-  found.node.children.push({ id: generateId('o'), type: 'object', emoji, name: name.trim() || 'Object' });
+  const objects = found.node.children.filter(c => c.type === 'object');
+  const x = objects.length % 6;
+  const y = Math.floor(objects.length / 6);
+  found.node.children.push({
+    id: generateId('o'), type: 'object',
+    emoji, name: name.trim() || 'Object', x, y,
+  });
   saveState();
   render();
 }
@@ -87,27 +125,6 @@ function deleteNode(id) {
   render();
 }
 
-function moveNode(nodeId, targetContainerId) {
-  const found = findNodeById(state.root, nodeId);
-  if (!found || !found.parent) return;
-  const targetFound = findNodeById(state.root, targetContainerId);
-  if (!targetFound || targetFound.node.type !== 'container') return;
-  if (isDescendantOrSelf(found.node, targetContainerId)) return;
-  if (found.parent.id === targetContainerId) return;
-  found.parent.children.splice(found.indexInParent, 1);
-  targetFound.node.children.push(found.node);
-  saveState();
-  render();
-}
-
-function isDescendantOrSelf(node, targetId) {
-  if (node.id === targetId) return true;
-  if (node.type === 'container') {
-    return node.children.some(child => isDescendantOrSelf(child, targetId));
-  }
-  return false;
-}
-
 // ── Rendering ─────────────────────────────────────────────────────────────────
 function renderObject(node) {
   const div = document.createElement('div');
@@ -116,7 +133,8 @@ function renderObject(node) {
   div.dataset.type = 'object';
   div.title = node.name;
   div.textContent = node.emoji;
-  div.draggable = true;
+  div.style.left = (node.x * UNIT) + 'px';
+  div.style.top = (node.y * UNIT) + 'px';
   return div;
 }
 
@@ -126,7 +144,13 @@ function renderContainer(node, depth) {
   div.dataset.id = node.id;
   div.dataset.type = 'container';
   div.dataset.depth = String(Math.min(depth, 5));
-  if (node.id !== 'root') div.draggable = true;
+
+  if (node.id !== 'root') {
+    div.style.left = (node.x * UNIT) + 'px';
+    div.style.top = (node.y * UNIT) + 'px';
+    div.style.width = (node.w * UNIT) + 'px';
+    div.style.height = (node.h * UNIT) + 'px';
+  }
 
   const header = document.createElement('div');
   header.className = 'container-header';
@@ -140,15 +164,19 @@ function renderContainer(node, depth) {
   body.className = 'container-body';
 
   for (const child of node.children) {
-    if (child.type === 'container') {
-      body.appendChild(renderContainer(child, depth + 1));
-    } else {
-      body.appendChild(renderObject(child));
-    }
+    if (child.type === 'container') body.appendChild(renderContainer(child, depth + 1));
+    else body.appendChild(renderObject(child));
   }
 
   div.appendChild(header);
   div.appendChild(body);
+
+  if (node.id !== 'root') {
+    const handle = document.createElement('div');
+    handle.className = 'resize-handle';
+    div.appendChild(handle);
+  }
+
   return div;
 }
 
@@ -163,7 +191,6 @@ function startInlineRename(nodeId) {
   const found = findNodeById(state.root, nodeId);
   if (!found) return;
 
-  // Find the DOM span for this node's header
   const nodeEl = document.querySelector(`.container-node[data-id="${nodeId}"] > .container-header > .container-name`);
   if (!nodeEl) return;
 
@@ -182,8 +209,7 @@ function startInlineRename(nodeId) {
   function commit() {
     if (committed) return;
     committed = true;
-    const newName = input.value.trim() || currentName;
-    renameNode(nodeId, newName);
+    renameNode(nodeId, input.value.trim() || currentName);
   }
 
   function cancel() {
@@ -213,18 +239,13 @@ function showContextMenu(x, y, nodeId, nodeType) {
   if (nodeType === 'container') {
     addContainerItem.classList.remove('hidden');
     addObjectItem.classList.remove('hidden');
-    if (nodeId === 'root') {
-      deleteItem.classList.add('disabled');
-    } else {
-      deleteItem.classList.remove('disabled');
-    }
+    deleteItem.classList.toggle('disabled', nodeId === 'root');
   } else {
     addContainerItem.classList.add('hidden');
     addObjectItem.classList.add('hidden');
     deleteItem.classList.remove('disabled');
   }
 
-  // Keep menu inside viewport
   const menuW = 180, menuH = 150;
   const safeX = Math.min(x, window.innerWidth - menuW);
   const safeY = Math.min(y, window.innerHeight - menuH);
@@ -244,12 +265,6 @@ document.getElementById('root-canvas').addEventListener('contextmenu', (e) => {
   const target = e.target.closest('[data-id]');
   if (!target) return;
   showContextMenu(e.clientX, e.clientY, target.dataset.id, target.dataset.type);
-});
-
-document.addEventListener('mousedown', (e) => {
-  if (!contextMenu.classList.contains('hidden') && !contextMenu.contains(e.target)) {
-    hideContextMenu();
-  }
 });
 
 contextMenu.addEventListener('click', (e) => {
@@ -298,10 +313,7 @@ function buildEmojiGrid(filter) {
 
   for (const cat of EMOJI_CATEGORIES) {
     const filtered = q
-      ? cat.emojis.filter(em => {
-          // rudimentary: match against the category name or the emoji code point name heuristic
-          return cat.category.toLowerCase().includes(q) || containsQuery(em, q);
-        })
+      ? cat.emojis.filter(() => cat.category.toLowerCase().includes(q) || q.length <= 1)
       : cat.emojis;
     if (filtered.length === 0) continue;
 
@@ -316,7 +328,6 @@ function buildEmojiGrid(filter) {
       const btn = document.createElement('span');
       btn.className = 'emoji-btn';
       btn.textContent = em;
-      btn.title = em;
       btn.addEventListener('click', () => {
         const cb = emojiCallback;
         hideEmojiPicker();
@@ -326,12 +337,6 @@ function buildEmojiGrid(filter) {
     }
     emojiGrid.appendChild(row);
   }
-}
-
-function containsQuery(emoji, q) {
-  // very simple: check if any category for this emoji mentions the query
-  // We don't have names, so just return true for short queries to show everything
-  return q.length <= 1;
 }
 
 function showEmojiPicker(callback) {
@@ -347,10 +352,7 @@ function hideEmojiPicker() {
   emojiCallback = null;
 }
 
-emojiSearch.addEventListener('input', () => {
-  buildEmojiGrid(emojiSearch.value);
-});
-
+emojiSearch.addEventListener('input', () => buildEmojiGrid(emojiSearch.value));
 document.getElementById('emoji-close-btn').addEventListener('click', hideEmojiPicker);
 document.getElementById('emoji-overlay').addEventListener('click', hideEmojiPicker);
 
@@ -363,64 +365,128 @@ document.getElementById('reset-btn').addEventListener('click', () => {
   }
 });
 
-// ── Drag and Drop ─────────────────────────────────────────────────────────────
-let dragId = null;
-let dragOverEl = null;
+// ── Move & Resize ─────────────────────────────────────────────────────────────
+let dragOp = null;
 
-function clearDragOver() {
-  if (dragOverEl) {
-    dragOverEl.classList.remove('drag-over');
-    dragOverEl = null;
-  }
+function createDragOverlay(cursor) {
+  const el = document.createElement('div');
+  el.id = 'drag-overlay';
+  el.style.cssText = `position:fixed;inset:0;z-index:9999;cursor:${cursor}`;
+  document.body.appendChild(el);
 }
 
-const canvas = document.getElementById('root-canvas');
+function removeDragOverlay() {
+  const el = document.getElementById('drag-overlay');
+  if (el) el.remove();
+}
 
-canvas.addEventListener('dragstart', (e) => {
-  const node = e.target.closest('[data-id]');
-  if (!node || node.dataset.id === 'root') { e.preventDefault(); return; }
-  dragId = node.dataset.id;
-  e.dataTransfer.effectAllowed = 'move';
-  // Defer so the browser captures the pre-fade snapshot
-  setTimeout(() => node.classList.add('dragging'), 0);
-});
+document.addEventListener('mousedown', (e) => {
+  // Dismiss context menu on any click outside it
+  if (!contextMenu.classList.contains('hidden') && !contextMenu.contains(e.target)) {
+    hideContextMenu();
+  }
 
-canvas.addEventListener('dragend', () => {
-  clearDragOver();
-  document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
-  dragId = null;
-});
+  if (e.button !== 0) return;
 
-canvas.addEventListener('dragover', (e) => {
-  if (!dragId) return;
-  const target = e.target.closest('.container-node');
-  if (!target) return;
-  const targetId = target.dataset.id;
-  const draggedFound = findNodeById(state.root, dragId);
-  if (!draggedFound || isDescendantOrSelf(draggedFound.node, targetId)) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'move';
-  if (dragOverEl !== target) {
-    clearDragOver();
-    dragOverEl = target;
-    target.classList.add('drag-over');
+  // Resize handle — takes priority over header move
+  const handle = e.target.closest('.resize-handle');
+  if (handle) {
+    e.preventDefault();
+    const containerEl = handle.closest('.container-node');
+    if (!containerEl || containerEl.dataset.id === 'root') return;
+    const found = findNodeById(state.root, containerEl.dataset.id);
+    if (!found) return;
+    dragOp = {
+      type: 'resize',
+      nodeId: containerEl.dataset.id,
+      startMX: e.clientX, startMY: e.clientY,
+      startW: found.node.w, startH: found.node.h,
+      currentW: found.node.w, currentH: found.node.h,
+      el: containerEl,
+    };
+    containerEl.style.zIndex = '100';
+    createDragOverlay('se-resize');
+    return;
+  }
+
+  // Move container by dragging its header
+  const header = e.target.closest('.container-header');
+  if (header && !e.target.closest('input')) {
+    const containerEl = header.closest('.container-node');
+    if (!containerEl || containerEl.dataset.id === 'root') return;
+    e.preventDefault();
+    const found = findNodeById(state.root, containerEl.dataset.id);
+    if (!found) return;
+    dragOp = {
+      type: 'move',
+      nodeId: containerEl.dataset.id,
+      startMX: e.clientX, startMY: e.clientY,
+      startX: found.node.x, startY: found.node.y,
+      currentX: found.node.x, currentY: found.node.y,
+      el: containerEl,
+    };
+    containerEl.style.zIndex = '100';
+    createDragOverlay('grabbing');
+    return;
+  }
+
+  // Move object
+  const objectEl = e.target.closest('.object-node');
+  if (objectEl) {
+    e.preventDefault();
+    const found = findNodeById(state.root, objectEl.dataset.id);
+    if (!found) return;
+    dragOp = {
+      type: 'move-object',
+      nodeId: objectEl.dataset.id,
+      startMX: e.clientX, startMY: e.clientY,
+      startX: found.node.x, startY: found.node.y,
+      currentX: found.node.x, currentY: found.node.y,
+      el: objectEl,
+    };
+    objectEl.style.zIndex = '100';
+    createDragOverlay('grabbing');
   }
 });
 
-canvas.addEventListener('dragleave', (e) => {
-  if (!e.relatedTarget || !canvas.contains(e.relatedTarget)) {
-    clearDragOver();
+document.addEventListener('mousemove', (e) => {
+  if (!dragOp) return;
+  const dx = e.clientX - dragOp.startMX;
+  const dy = e.clientY - dragOp.startMY;
+
+  if (dragOp.type === 'resize') {
+    const newW = Math.max(3, Math.round((dragOp.startW * UNIT + dx) / UNIT));
+    const newH = Math.max(2, Math.round((dragOp.startH * UNIT + dy) / UNIT));
+    dragOp.currentW = newW;
+    dragOp.currentH = newH;
+    dragOp.el.style.width = (newW * UNIT) + 'px';
+    dragOp.el.style.height = (newH * UNIT) + 'px';
+  } else {
+    const newX = Math.max(0, Math.round((dragOp.startX * UNIT + dx) / UNIT));
+    const newY = Math.max(0, Math.round((dragOp.startY * UNIT + dy) / UNIT));
+    dragOp.currentX = newX;
+    dragOp.currentY = newY;
+    dragOp.el.style.left = (newX * UNIT) + 'px';
+    dragOp.el.style.top = (newY * UNIT) + 'px';
   }
 });
 
-canvas.addEventListener('drop', (e) => {
-  e.preventDefault();
-  if (!dragId || !dragOverEl) return;
-  const targetId = dragOverEl.dataset.id;
-  const id = dragId;
-  clearDragOver();
-  dragId = null;
-  moveNode(id, targetId);
+document.addEventListener('mouseup', () => {
+  if (!dragOp) return;
+  removeDragOverlay();
+  const found = findNodeById(state.root, dragOp.nodeId);
+  if (found) {
+    if (dragOp.type === 'resize') {
+      found.node.w = dragOp.currentW;
+      found.node.h = dragOp.currentH;
+    } else {
+      found.node.x = dragOp.currentX;
+      found.node.y = dragOp.currentY;
+    }
+    saveState();
+    render();
+  }
+  dragOp = null;
 });
 
 // ── Boot ──────────────────────────────────────────────────────────────────────

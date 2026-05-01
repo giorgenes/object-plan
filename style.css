@@ -50,24 +50,34 @@ body {
 #root-canvas {
   flex: 1;
   overflow: auto;
-  padding: 24px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
 }
 
 /* ── Containers ── */
 .container-node {
-  display: inline-block;
-  vertical-align: top;
+  display: flex;
+  flex-direction: column;
   border-radius: 10px;
   border: 2px solid rgba(0, 0, 0, 0.10);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
-  min-width: 180px;
-  min-height: 80px;
 }
 
-.container-node[data-depth="0"] { background: #e8edf5; }
+/* Root container is the scrollable canvas area */
+.container-node[data-id="root"] {
+  position: relative;
+  min-width: 3000px;
+  min-height: 2000px;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent !important;
+}
+
+/* Non-root containers are absolutely positioned within their parent body */
+.container-node:not([data-id="root"]) {
+  position: absolute;
+}
+
+.container-node[data-depth="0"]:not([data-id="root"]) { background: #e8edf5; }
 .container-node[data-depth="1"] { background: #ddeaf8; }
 .container-node[data-depth="2"] { background: #d4e8d0; }
 .container-node[data-depth="3"] { background: #f5e8cc; }
@@ -79,7 +89,14 @@ body {
   align-items: center;
   padding: 6px 10px;
   border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  min-height: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* Move cursor only on non-root headers */
+.container-node:not([data-id="root"]) > .container-header {
+  cursor: move;
 }
 
 .container-name {
@@ -105,36 +122,62 @@ body {
   padding: 1px 4px;
   outline: none;
   width: 140px;
+  cursor: text;
 }
 
+/* Body is the grid area — children are absolutely positioned within it */
 .container-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  align-content: flex-start;
-  gap: 10px;
-  padding: 10px;
-  min-height: 48px;
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Root body has no clip — it is effectively infinite */
+.container-node[data-id="root"] > .container-body {
+  overflow: visible;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.07) 1px, transparent 1px);
+  background-size: 40px 40px;
 }
 
 /* ── Objects ── */
 .object-node {
-  display: inline-flex;
+  position: absolute;
+  display: flex;
   align-items: center;
   justify-content: center;
-  width: 58px;
-  height: 58px;
-  font-size: 2rem;
+  width: 40px;
+  height: 40px;
+  font-size: 1.6rem;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.55);
   border: 1.5px solid rgba(0, 0, 0, 0.08);
-  cursor: default;
+  cursor: grab;
   user-select: none;
   transition: box-shadow 0.12s;
 }
 
 .object-node:hover {
   box-shadow: 0 0 0 2px #6366f1;
+}
+
+/* ── Resize handle ── */
+.resize-handle {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 18px;
+  height: 18px;
+  cursor: se-resize;
+  /* Diagonal triangle indicator */
+  background: linear-gradient(135deg, transparent 40%, rgba(0, 0, 0, 0.18) 40%);
+  border-radius: 0 0 8px 0;
+  flex-shrink: 0;
 }
 
 /* ── Context Menu ── */
@@ -283,22 +326,6 @@ body {
 .emoji-btn:hover {
   border-color: #6366f1;
   background: #eef2ff;
-}
-
-/* ── Drag and Drop ── */
-.container-node[draggable="true"],
-.object-node[draggable="true"] {
-  cursor: grab;
-}
-
-.container-node.dragging,
-.object-node.dragging {
-  opacity: 0.4;
-}
-
-.container-node.drag-over {
-  outline: 2.5px dashed #6366f1;
-  outline-offset: 2px;
 }
 
 /* ── Utilities ── */

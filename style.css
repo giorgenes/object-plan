@@ -51,6 +51,9 @@ body {
   flex: 1;
   overflow: auto;
   padding: 24px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
 }
 
 /* ── Containers ── */
